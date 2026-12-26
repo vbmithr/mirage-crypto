@@ -35,6 +35,8 @@ let () =
     match arch, ccomp_type_opt with
     | `x86_64, Some "msvc" -> [ "-DACCELERATE" ]
     | `x86_64, _ -> [ "-DACCELERATE"; "-mssse3"; "-maes"; "-mpclmul" ]
+    | `arm64, Some "msvc" -> []
+    | `arm64, _ -> [ "-DACCELERATE_ARM64" ]
     | _ -> []
   in
   let ent_flags =

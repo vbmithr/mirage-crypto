@@ -17,6 +17,9 @@ module Block = struct
     (* XXX currently unsafe point *)
     val encrypt : key:ekey -> blocks:int -> string -> int -> bytes -> int -> unit
     val decrypt : key:dkey -> blocks:int -> string -> int -> bytes -> int -> unit
+
+    (* Counter mode with a 32 bit counter in one pass, if the CPU has it *)
+    val ctr32 : (key:ekey -> ctr:string -> blocks:int -> string -> int -> bytes -> int -> unit) option
   end
 
   module type ECB = sig
@@ -423,10 +426,22 @@ module Modes = struct
     let check_blocks len = Counters.C128be32.check_blocks (len // block_size)
     [@@inline always]
 
+    let unsafe_crypt_into ~key ~ctr src ~src_off dst ~dst_off len =
+      match C.ctr32 with
+      | None -> CTR.unsafe_encrypt_into ~key ~ctr src ~src_off dst ~dst_off len
+      | Some ctr32 ->
+        let blocks = len / block_size in
+        let (w1, w0) = ctr in
+        ctr32 ~key ~ctr:(pack64s w1 w0) ~blocks src src_off dst dst_off;
+        let whole = blocks * block_size in
+        if len > whole then
+          CTR.(unsafe_encrypt_into ~key ~ctr:(add_ctr ctr (Int64.of_int blocks))
+                 src ~src_off:(src_off + whole) dst ~dst_off:(dst_off + whole) (len - whole))
+
     let unsafe_authenticate_encrypt_into ~key:{ key; hkey } ~nonce ?adata src ~src_off dst ~dst_off ~tag_off len =
       check_blocks len;
       let ctr = counter ~hkey nonce in
-      CTR.(unsafe_encrypt_into ~key ~ctr:(add_ctr ctr 1L) src ~src_off dst ~dst_off len);
+      unsafe_crypt_into ~key ~ctr:(CTR.add_ctr ctr 1L) src ~src_off dst ~dst_off len;
       unsafe_tag_into ~key ~hkey ~ctr ?adata (Bytes.unsafe_to_string dst) ~off:dst_off ~len dst ~tag_off
 
     let authenticate_encrypt_into ~key ~nonce ?adata src ~src_off dst ~dst_off ~tag_off len =
@@ -452,7 +467,7 @@ module Modes = struct
       let ctag = Bytes.create tag_size in
       unsafe_tag_into ~key ~hkey ~ctr ?adata src ~off:src_off ~len ctag ~tag_off:0;
       let r = Eqaf.equal (String.sub src tag_off tag_size) (Bytes.unsafe_to_string ctag) in
-      if r then CTR.(unsafe_encrypt_into ~key ~ctr:(add_ctr ctr 1L) src ~src_off dst ~dst_off len);
+      if r then unsafe_crypt_into ~key ~ctr:(CTR.add_ctr ctr 1L) src ~src_off dst ~dst_off len;
       r
 
     let authenticate_decrypt_into ~key ~nonce ?adata src ~src_off ~tag_off dst ~dst_off len =
@@ -576,6 +591,13 @@ module AES = struct
     let decrypt ~key:(d, rounds) ~blocks src off1 dst off2 =
       Native.AES.dec src off1 dst off2 d rounds blocks
 
+    let ctr32 =
+      if Native.AES.ctr32_mode () = 0 then
+        None
+      else
+        Some (fun ~key:(e, rounds) ~ctr ~blocks src off1 dst off2 ->
+            Native.AES.ctr32 ctr src off1 dst off2 e rounds blocks)
+
   end
 
   module ECB = Modes.ECB_of (Core)
@@ -615,6 +637,8 @@ module DES = struct
       Native.DES.ddes src off1 dst off2 blocks key
 
     let decrypt = encrypt
+
+    let ctr32 = None
   end
 
   module ECB = Modes.ECB_of (Core)

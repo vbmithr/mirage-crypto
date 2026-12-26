@@ -360,6 +360,13 @@ static inline void _mc_aesni_dec_blocks (const uint8_t *src, uint8_t *dst, const
   __blocked_loop (_mc_aesni_dec, _mc_aesni_dec8, src, dst, rk, rounds, blocks);
 }
 
+#define _mc_aes_accel(f) _mc_aesni_ ## f
+
+#elif defined (__mc_ACCELERATE_ARM64__)
+
+#include "aes_armv8.h"
+#define _mc_aes_accel(f) _mc_armv8_ ## f
+
 #endif /* __mc_ACCELERATE__ */
 
 CAMLprim value
@@ -367,7 +374,7 @@ mc_aes_rk_size (value rounds) {
   value s;
   _mc_switch_accel(aesni,
     s = mc_aes_rk_size_generic(rounds),
-    s = Val_int (_mc_aesni_rk_size (Int_val (rounds))))
+    s = Val_int (_mc_aes_accel (rk_size) (Int_val (rounds))))
   return s;
 }
 
@@ -375,7 +382,7 @@ CAMLprim value
 mc_aes_derive_e_key (value key, value rk, value rounds) {
   _mc_switch_accel(aesni,
     mc_aes_derive_e_key_generic(key, rk, rounds),
-    _mc_aesni_derive_e_key (_st_uint8 (key),
+    _mc_aes_accel (derive_e_key) (_st_uint8 (key),
                             _bp_uint8 (rk),
                             Int_val (rounds)))
   return Val_unit;
@@ -385,7 +392,7 @@ CAMLprim value
 mc_aes_derive_d_key (value key, value kr, value rounds, value rk) {
   _mc_switch_accel(aesni,
     mc_aes_derive_d_key_generic(key, kr, rounds, rk),
-    _mc_aesni_derive_d_key (_st_uint8 (key),
+    _mc_aes_accel (derive_d_key) (_st_uint8 (key),
                             _bp_uint8 (kr),
                             Int_val (rounds),
                             Is_block(rk) ? _bp_uint8(Field(rk, 0)) : 0))
@@ -396,7 +403,7 @@ CAMLprim value
 mc_aes_enc (value src, value off1, value dst, value off2, value rk, value rounds, value blocks) {
   _mc_switch_accel(aesni,
     mc_aes_enc_generic(src, off1, dst, off2, rk, rounds, blocks),
-    _mc_aesni_enc_blocks ( _st_uint8_off (src, off1),
+    _mc_aes_accel (enc_blocks) ( _st_uint8_off (src, off1),
                            _bp_uint8_off (dst, off2),
                            _st_uint8 (rk),
                            Int_val (rounds),
@@ -408,11 +415,33 @@ CAMLprim value
 mc_aes_dec (value src, value off1, value dst, value off2, value rk, value rounds, value blocks) {
   _mc_switch_accel(aesni,
     mc_aes_dec_generic(src, off1, dst, off2, rk, rounds, blocks),
-    _mc_aesni_dec_blocks ( _st_uint8_off (src, off1),
+    _mc_aes_accel (dec_blocks) ( _st_uint8_off (src, off1),
                            _bp_uint8_off (dst, off2),
                            _st_uint8 (rk),
                            Int_val (rounds),
                            Int_val (blocks) ))
+  return Val_unit;
+}
+
+/* Whether mc_aes_ctr32 can be called. */
+CAMLprim value mc_aes_ctr32_mode (__unit ()) {
+#if defined (__mc_ACCELERATE_ARM64__)
+  return Val_int (mc_detected_cpu_features.aesni);
+#else
+  return Val_int (0);
+#endif
+}
+
+CAMLprim value
+mc_aes_ctr32 (value __unused (ctr), value __unused (src), value __unused (off1), value __unused (dst), value __unused (off2), value __unused (rk), value __unused (rounds), value __unused (blocks)) {
+#if defined (__mc_ACCELERATE_ARM64__)
+  _mc_armv8_ctr32_blocks (_st_uint8 (ctr),
+                          _st_uint8_off (src, off1),
+                          _bp_uint8_off (dst, off2),
+                          _st_uint8 (rk),
+                          Int_val (rounds),
+                          Int_val (blocks));
+#endif
   return Val_unit;
 }
 
@@ -426,3 +455,4 @@ CAMLprim value mc_aes_mode (__unit ()) {
 
 __define_bc_7 (mc_aes_enc)
 __define_bc_7 (mc_aes_dec)
+__define_bc_8 (mc_aes_ctr32)

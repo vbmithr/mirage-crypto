@@ -17,6 +17,11 @@
 #define __mc_detect_features__
 #endif
 
+#if defined (ACCELERATE_ARM64) && !defined (__AARCH64EB__)
+#define __mc_ACCELERATE_ARM64__
+#define __mc_detect_features__
+#endif
+
 #ifdef ENTROPY
 #define __mc_ENTROPY__
 #define __mc_detect_features__
@@ -25,8 +30,8 @@
 #ifdef __mc_detect_features__
 
 struct _mc_cpu_features {
-  int aesni;
-  int pclmul;
+  int aesni;  /* on arm64: the AES instructions */
+  int pclmul; /* on arm64: the PMULL instructions */
   int ssse3;
   int rdrand;
   int rdseed;
@@ -42,6 +47,23 @@ extern struct _mc_cpu_features mc_detected_cpu_features;
 #define _mc_switch_accel(FEATURE, GENERIC_CALL, ACCELERATED_CALL) \
   if (!(mc_detected_cpu_features.FEATURE)) { GENERIC_CALL; } \
   else { ACCELERATED_CALL; }
+
+#elif defined (__mc_ACCELERATE_ARM64__)
+
+/* AES and GHASH only */
+#define _mc_switch_arm64(FEATURE, GENERIC_CALL, ACCELERATED_CALL) \
+  if (!(mc_detected_cpu_features.FEATURE)) { GENERIC_CALL; } \
+  else { ACCELERATED_CALL; }
+
+#define _mc_switch_arm64_aesni(GENERIC_CALL, ACCELERATED_CALL) \
+  _mc_switch_arm64 (aesni, GENERIC_CALL, ACCELERATED_CALL)
+#define _mc_switch_arm64_pclmul(GENERIC_CALL, ACCELERATED_CALL) \
+  _mc_switch_arm64 (pclmul, GENERIC_CALL, ACCELERATED_CALL)
+#define _mc_switch_arm64_ssse3(GENERIC_CALL, _ACCELERATED_CALL) \
+  GENERIC_CALL;
+
+#define _mc_switch_accel(FEATURE, GENERIC_CALL, ACCELERATED_CALL) \
+  _mc_switch_arm64_ ## FEATURE (GENERIC_CALL, ACCELERATED_CALL)
 
 #else /* __mc_ACCELERATE__ */
 
@@ -83,6 +105,9 @@ extern struct _mc_cpu_features mc_detected_cpu_features;
 
 #define __define_bc_7(f) \
   CAMLprim value f ## _bc (value *v, int __unused(c) ) { return f(v[0], v[1], v[2], v[3], v[4], v[5], v[6]); }
+
+#define __define_bc_8(f) \
+  CAMLprim value f ## _bc (value *v, int __unused(c) ) { return f(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]); }
 
 /* Signature of generic functions */
 

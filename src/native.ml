@@ -6,6 +6,8 @@ module AES = struct
   external derive_d : string -> bytes -> int -> string option -> unit = "mc_aes_derive_d_key" [@@noalloc]
   external rk_s     : int  -> int = "mc_aes_rk_size" [@@noalloc]
   external mode     : unit -> int = "mc_aes_mode" [@@noalloc]
+  external ctr32    : string -> string -> int -> bytes -> int -> string -> int -> int -> unit = "mc_aes_ctr32_bc" "mc_aes_ctr32" [@@noalloc]
+  external ctr32_mode : unit -> int = "mc_aes_ctr32_mode" [@@noalloc]
 end
 
 module DES = struct
